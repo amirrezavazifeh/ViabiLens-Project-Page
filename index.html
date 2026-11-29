@@ -521,12 +521,13 @@
           <p class="justify">
             Cell appearance can vary across focal planes, and the detection model should remain robust to such focus-dependent changes.
             The videos below show the trained RF-DETR model on two focal stacks, each covering a range of focal planes from a single field
-            of view. In both stacks, the detector remains robust across almost all focal planes and finds a consistent number of cells, and
-            the other two architectures behave similarly. Detection may fail only when cells become completely out of focus. The viability
-            classifier is more sensitive to focus because it was not trained on all focal planes, which is why predicted viability drops in
-            the most defocused planes. For reliable AI predictions, the focal plane used at inference should therefore match the one used
-            during training. Note that cells move slightly during acquisition, so they are not perfectly registered between planes, and some
-            enter or leave the field of view.
+            of view. The left stack uses a focal step one third the size of the right one, so brightfield appearance changes more gradually
+            between adjacent frames. In both stacks, the detector remains robust across almost all focal planes and finds a consistent number
+            of cells, and the other two architectures behave similarly. Detection may fail only when cells become completely out of focus. The
+            viability classifier is more sensitive to focus because it was not trained on all focal planes, which is why predicted viability
+            drops in the most defocused planes. For reliable AI predictions, the focal plane used at inference should therefore match the one
+            used during training. Note that cells move slightly during acquisition, so they are not perfectly registered between planes, and
+            some enter or leave the field of view.
           </p>
         </div>
         <figure>
