@@ -105,6 +105,25 @@
     .viewer img { transition: opacity 0.15s; }
     .viewer img.loading { opacity: 0.4; }
 
+    /* ---------- Synchronized zoom lens ---------- */
+    .zoom-controls { align-items: center; margin-top: 4px; }
+    .zoom-label { color: var(--muted); font-size: 0.9rem; margin-right: 4px; }
+    .zoom-hint { text-align: center; color: var(--muted); font-size: 0.88rem; margin: 0 0 4px; }
+    .zoom-stage { position: relative; }
+    .zoom-stage.zoom-on { cursor: crosshair; }
+    .zoom-panel { position: absolute; overflow: hidden; pointer-events: none; }
+    .zoom-lens {
+      position: absolute; display: none; border-radius: 6px;
+      background-color: #fff; background-repeat: no-repeat;
+      box-shadow: inset 0 0 0 2px #fff, 0 0 0 1px rgba(0, 0, 0, 0.45), 0 4px 14px rgba(0, 0, 0, 0.3);
+    }
+    .zoom-lens::after {
+      content: ""; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px;
+      margin: -3px 0 0 -3px; border-radius: 50%;
+      background: var(--accent); box-shadow: 0 0 0 1.5px #fff;
+    }
+    .zoom-stage.active .zoom-lens { display: block; }
+
     /* ---------- Table ---------- */
     .table-scroll { overflow-x: auto; margin: 8px 0 12px; }
     table { width: 100%; border-collapse: collapse; font-size: 0.95rem; white-space: nowrap; }
@@ -452,8 +471,18 @@
             <button type="button" data-type="unstained" aria-pressed="false">Unstained</button>
           </div>
           <div class="picker picker-images" id="det-images" aria-label="Image"></div>
+          <div class="picker zoom-controls" id="det-zoom" aria-label="Magnification">
+            <span class="zoom-label">Zoom</span>
+            <button type="button" data-zoom="0" aria-pressed="false">Off</button>
+            <button type="button" data-zoom="2" aria-pressed="false">2×</button>
+            <button type="button" data-zoom="3" aria-pressed="true">3×</button>
+            <button type="button" data-zoom="4" aria-pressed="false">4×</button>
+          </div>
+          <p class="zoom-hint">Hover over any panel to magnify the same region in all panels (tap on touch screens).</p>
           <figure>
-            <img id="det-img" src="assets/images/Detection/Stained/0_paper.png" alt="Detection results on stained sample 1">
+            <div class="zoom-stage zoom-on" id="det-stage">
+              <img id="det-img" src="assets/images/Detection/Stained/0_paper.png" alt="Detection results on stained sample 1" data-set="stained">
+            </div>
             <figcaption id="det-caption"></figcaption>
           </figure>
         </div>
@@ -734,6 +763,7 @@
       function show() {
         const set = sets[type];
         img.classList.add("loading");
+        img.dataset.set = type;
         img.src = set.path(index);
         img.alt = "Detection results on " + type + " sample " + (index + 1);
         caption.innerHTML = set.caption;
@@ -769,6 +799,138 @@
       img.addEventListener("error", function () { img.classList.remove("loading"); });
       buildImageButtons();
       show();
+    })();
+
+    // Detection viewer: synchronized zoom lens across all panels of the figure
+    (function () {
+      // Panel layout of each composite figure. Each figure is split into an equal
+      // rows x cols grid. If your panels have titles or uneven margins, replace the
+      // grid with explicit boxes, e.g. panels: [[x, y, w, h], ...] as fractions (0-1)
+      // of the full image width/height, listed in any order.
+      const layouts = {
+        stained:   { rows: 2, cols: 4 },
+        unstained: { rows: 2, cols: 4 }
+      };
+      const LENS_SIZE = 0.6;   // lens side as a fraction of the panel's shorter side
+
+      const stage = document.getElementById("det-stage");
+      const img = document.getElementById("det-img");
+      const zoomBox = document.getElementById("det-zoom");
+      let zoom = 3;
+      let panels = [];
+      let lenses = [];
+      let builtFor = null;
+      let last = null;
+
+      function panelRects(key) {
+        const l = layouts[key] || { rows: 1, cols: 1 };
+        if (l.panels) return l.panels;
+        const out = [];
+        for (let r = 0; r < l.rows; r++) {
+          for (let c = 0; c < l.cols; c++) out.push([c / l.cols, r / l.rows, 1 / l.cols, 1 / l.rows]);
+        }
+        return out;
+      }
+
+      function build() {
+        const key = img.dataset.set || "stained";
+        if (key === builtFor) return;
+        builtFor = key;
+        stage.querySelectorAll(".zoom-panel").forEach(function (n) { n.remove(); });
+        panels = panelRects(key);
+        lenses = panels.map(function (p) {
+          const box = document.createElement("div");
+          box.className = "zoom-panel";
+          box.style.left = p[0] * 100 + "%";
+          box.style.top = p[1] * 100 + "%";
+          box.style.width = p[2] * 100 + "%";
+          box.style.height = p[3] * 100 + "%";
+          const lens = document.createElement("div");
+          lens.className = "zoom-lens";
+          box.appendChild(lens);
+          stage.appendChild(box);
+          return lens;
+        });
+      }
+
+      function hide() {
+        stage.classList.remove("active");
+        last = null;
+      }
+
+      function render(clientX, clientY) {
+        if (!zoom) { hide(); return; }
+        build();
+        const r = img.getBoundingClientRect();
+        const fx = (clientX - r.left) / r.width;
+        const fy = (clientY - r.top) / r.height;
+        let hit = -1;
+        for (let i = 0; i < panels.length; i++) {
+          const p = panels[i];
+          if (fx >= p[0] && fx < p[0] + p[2] && fy >= p[1] && fy < p[1] + p[3]) { hit = i; break; }
+        }
+        if (hit < 0) { hide(); return; }
+
+        // Position of the pointer inside its panel (0-1), mirrored to every panel
+        const u = (fx - panels[hit][0]) / panels[hit][2];
+        const v = (fy - panels[hit][1]) / panels[hit][3];
+        const W = r.width, H = r.height;
+        const bg = 'url("' + (img.currentSrc || img.src).replace(/"/g, '\\"') + '")';
+        const size = W * zoom + "px " + H * zoom + "px";
+
+        panels.forEach(function (q, i) {
+          const L = Math.min(q[2] * W, q[3] * H) * LENS_SIZE;
+          const X = (q[0] + u * q[2]) * W * zoom;
+          const Y = (q[1] + v * q[3]) * H * zoom;
+          const s = lenses[i].style;
+          s.width = L + "px";
+          s.height = L + "px";
+          s.left = u * q[2] * W - L / 2 + "px";
+          s.top = v * q[3] * H - L / 2 + "px";
+          s.backgroundImage = bg;
+          s.backgroundSize = size;
+          s.backgroundPosition = L / 2 - X + "px " + (L / 2 - Y) + "px";
+        });
+        stage.classList.add("active");
+        last = [clientX, clientY];
+      }
+
+      // Mouse / pen: follow the pointer
+      stage.addEventListener("pointermove", function (e) {
+        if (e.pointerType !== "touch") render(e.clientX, e.clientY);
+      });
+      stage.addEventListener("pointerleave", function (e) {
+        if (e.pointerType !== "touch") hide();
+      });
+      // Touch: tap to place the lens, tap outside the figure to dismiss
+      stage.addEventListener("pointerdown", function (e) {
+        if (e.pointerType === "touch") render(e.clientX, e.clientY);
+      });
+      document.addEventListener("pointerdown", function (e) {
+        if (e.pointerType === "touch" && !stage.contains(e.target)) hide();
+      });
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") hide();
+      });
+
+      // New image or sample type: rebuild panels and refresh the lens if it is showing
+      img.addEventListener("load", function () {
+        build();
+        if (last) render(last[0], last[1]);
+      });
+
+      zoomBox.querySelectorAll("button").forEach(function (b) {
+        b.addEventListener("click", function () {
+          zoom = Number(b.dataset.zoom);
+          zoomBox.querySelectorAll("button").forEach(function (x) {
+            x.setAttribute("aria-pressed", x === b ? "true" : "false");
+          });
+          stage.classList.toggle("zoom-on", zoom > 0);
+          if (!zoom) hide();
+        });
+      });
+
+      build();
     })();
 
     // Software demo video popup
