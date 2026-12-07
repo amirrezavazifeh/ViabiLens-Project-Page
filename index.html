@@ -104,6 +104,7 @@
     .viewer figure { margin-top: 8px; }
     .viewer img { transition: opacity 0.15s; }
     .viewer img.loading { opacity: 0.4; }
+    .det-info { text-align: center; color: var(--muted); font-size: 0.85rem; margin: 6px 0 0; min-height: 1.3em; }
 
     /* ---------- Synchronized zoom lens ---------- */
     .zoom-controls { align-items: center; margin-top: 4px; }
@@ -483,6 +484,7 @@
             <div class="zoom-stage zoom-on" id="det-stage">
               <img id="det-img" src="assets/images/Detection/Stained/0_paper.png" alt="Detection results on stained sample 1" data-set="stained">
             </div>
+            <p class="det-info" id="det-info" aria-live="polite"></p>
             <figcaption id="det-caption"></figcaption>
           </figure>
         </div>
@@ -741,14 +743,46 @@
 
     // Detection viewer: choose stained/unstained, then an image
     (function () {
+      // Source of each image, in file order (0_paper.png, 1_paper.png, ...)
+      const RUN1 = "First culture run (training set)";
+      const RUN2 = "Second culture run (test set)";
+      const RUN3 = "Third culture run (test set)";
+      const stainedInfo = [
+        RUN1 + " · Day 7 · Well AFBa",  RUN1 + " · Day 7 · Well AFBb",  RUN1 + " · Day 7 · Well FUSa",  RUN1 + " · Day 7 · Well FUSb",
+        RUN1 + " · Day 8 · Well AFBa",  RUN1 + " · Day 8 · Well AFBb",  RUN1 + " · Day 8 · Well FUSa",  RUN1 + " · Day 8 · Well FUSb",
+        RUN1 + " · Day 9 · Well AFBa",  RUN1 + " · Day 9 · Well AFBb",  RUN1 + " · Day 9 · Well FUSa",  RUN1 + " · Day 9 · Well FUSb",
+        RUN1 + " · Day 10 · Well AFBa", RUN1 + " · Day 10 · Well AFBb", RUN1 + " · Day 10 · Well FUSa", RUN1 + " · Day 10 · Well FUSb",
+        RUN1 + " · Day 13 · Well AFBa", RUN1 + " · Day 13 · Well AFBb", RUN1 + " · Day 13 · Well FUSa", RUN1 + " · Day 13 · Well FUSb",
+        RUN1 + " · Day 6 · Well C2",
+        RUN3 + " · Day 7 · Well F1",
+        RUN3 + " · Day 10 · Well A3",
+        RUN3 + " · Day 11 · Well D1",
+        RUN3 + " · Day 12 · Well F3",
+        RUN3 + " · Day 13 · Well H3"
+      ];
+      const unstainedInfo = [
+        RUN2 + " · 95% nominal viability · Replicate 1",
+        RUN2 + " · 95% nominal viability · Replicate 2",
+        RUN2 + " · 95% nominal viability · Replicate 3",
+        RUN2 + " · 87% nominal viability · Replicate 1",
+        RUN2 + " · 80% nominal viability · Replicate 2",
+        RUN2 + " · 70% nominal viability · Replicate 2",
+        RUN3 + " · Day 7 · Replicate 1",
+        RUN3 + " · Day 10 · Replicate 2",
+        RUN3 + " · Day 11 · Replicate 1",
+        RUN3 + " · Day 13 · Replicate 1"
+      ];
+
       const sets = {
         stained: {
-          count: 20,
+          count: stainedInfo.length,   // 0_paper.png ... 25_paper.png
+          info: stainedInfo,
           path: function (i) { return "assets/images/Detection/Stained/" + i + "_paper.png"; },
           caption: "<b>Stained sample.</b> PLX reference with its fluorescence channels, and detections from image processing, Cellpose and our model."
         },
         unstained: {
-          count: 6,
+          count: unstainedInfo.length, // 0_unstained_paper.png ... 9_unstained_paper.png
+          info: unstainedInfo,
           path: function (i) { return "assets/images/Detection/Unstained/" + i + "_unstained_paper.png"; },
           caption: "<b>Unstained sample.</b> Detections from image processing, Cellpose and our model. PLX cannot be used on unstained samples."
         }
@@ -757,6 +791,7 @@
       const imgBox = document.getElementById("det-images");
       const img = document.getElementById("det-img");
       const caption = document.getElementById("det-caption");
+      const info = document.getElementById("det-info");
       let type = "stained";
       let index = 0;
 
@@ -764,8 +799,9 @@
         const set = sets[type];
         img.classList.add("loading");
         img.dataset.set = type;
+        info.textContent = "";
         img.src = set.path(index);
-        img.alt = "Detection results on " + type + " sample " + (index + 1);
+        img.alt = "Detection results on " + type + " sample " + (index + 1) + ": " + set.info[index];
         caption.innerHTML = set.caption;
         imgBox.querySelectorAll("button").forEach(function (b, i) {
           b.setAttribute("aria-pressed", i === index ? "true" : "false");
@@ -795,7 +831,10 @@
         });
       });
 
-      img.addEventListener("load", function () { img.classList.remove("loading"); });
+      img.addEventListener("load", function () {
+        img.classList.remove("loading");
+        info.textContent = "Sample: " + sets[type].info[index];
+      });
       img.addEventListener("error", function () { img.classList.remove("loading"); });
       buildImageButtons();
       show();
