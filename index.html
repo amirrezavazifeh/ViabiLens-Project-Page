@@ -8,7 +8,7 @@
 
   <meta property="og:title" content="Label-Free Cell Counting and Viability Prediction">
   <meta property="og:description" content="Cell viability from unstained brightfield images, trained on stained samples.">
-  <meta property="og:image" content="assets/images/overview.png">
+  <meta property="og:image" content="assets/images/Overview.png">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -280,16 +280,19 @@
           measurement accuracy over time when using fluorescent stains, and (d) staining cannot be performed in situ or in real time.
         </p>
         <p class="justify">
+          Here, we show that (1) stained cells captured under brightfield imaging contain sufficient information to distinguish live and
+          dead cells, and (2) cells captured under unstained brightfield imaging exhibit similar image features to their stained counterparts,
+          enabling models trained on stained cells to generalize to unstained ones.
           <!-- Replace # with the ViabiLens link -->
-          Here, we report the development and validation of <a href="#demo" class="open-demo"><b>ViabiLens</b></a>, AI-assisted software for label-free cell viability analysis. 
-          ViabiLens combines a cell detection model for localizing individual cells with a convolutional neural network (CNN) classifier for 
+          We then report the development and validation of <a href="#demo" class="open-demo"><b>ViabiLens</b></a>, AI-assisted software for label-free cell viability analysis.
+          ViabiLens combines a cell detection model for localizing individual cells with a convolutional neural network (CNN) classifier for
           live/dead prediction, paired with an interactive UMAP-based viewer for visualizing and exploring individual cells across the sample.
-          Evaluated on Chinese Hamster Ovary (CHO) cells spanning a wide range of viability conditions, ViabiLens achieves a mean absolute
-          error of 2.33% on unstained samples against fluorescence-based reference measurements.
+          Evaluated on Chinese Hamster Ovary (CHO) cells from three independent culture runs spanning a wide range of viability conditions,
+          ViabiLens achieves a mean absolute error of 1.96% on unstained samples against fluorescence-based reference measurements.
         </p>
       </div>
       <figure>
-        <img src="assets/images/overview.png" alt="Traditional stain-based viability measurement compared with the proposed label-free deep learning pipeline">
+        <img src="assets/images/Overview.png" alt="Traditional stain-based viability measurement compared with the proposed label-free deep learning pipeline">
         <figcaption>
           <b>Comparison of traditional and proposed methods for cell viability assessment.</b> Left: a bioreactor used for cell culture.
           Middle: traditionally, cells are stained and fluorescently imaged to distinguish live from dead cells. Right: the proposed
@@ -317,35 +320,52 @@
           two fluorescence images acquired in separate channels for acridine orange (AO; 470/532&nbsp;nm excitation/emission, 15&nbsp;ms exposure)
           and propidium iodide (PI; 531/655&nbsp;nm, 40&nbsp;ms exposure), a bounding box for each cell, and a live/dead label for each cell.
           We use these bounding boxes and viability labels as training annotations.
-          Images were collected from two independent CHO cell culture runs performed at different times. The training set consists of
-          45 stained images from the first run. From the second run, we acquired 15 stained images, each paired with an unstained brightfield
-          image captured immediately before dye addition (unstained images have no fluorescence channels or annotations). These 15
-          stained/unstained pairs form a held-out test set that was never used at any stage of training.
+          Images were collected from three independent CHO (NISTCHO) cell culture runs performed at different times. The training set consists of
+          45 stained images from the first run, a set of fed-batch shake-flask cultures sampled over 14 days. The second and third runs form
+          two held-out test sets that were never used at any stage of training. In the second run, dead cells were mixed with healthy cells
+          from the same culture to produce five samples with nominal viabilities of 70%, 80%, 87%, 95% and 97%. In the third run, cells were
+          grown in an Ambr® 250 bioreactor and sampled on culture days 7, 10, 11, 12 and 13; these samples are much denser, with about
+          5,000–8,000 cells per image compared with about 300–1,300 in the second run.
+          For each test sample, unstained material from a single tube was loaded into three wells and imaged, and further material from the
+          same tube was then stained, loaded into three new wells and imaged (unstained images have no fluorescence channels or annotations).
+          This gives 15 stained and 15 unstained images per run, 30 of each in total, which correspond at the sample level rather than
+          image by image.
         </p>
 
         <h3>Cell detection</h3>
         <p class="justify">
           Because the dataset provides bounding boxes, we trained an <a href="https://github.com/roboflow/rf-detr" target="_blank" rel="noopener">RF-DETR</a>
-          object detector, pretrained on the COCO dataset and fine-tuned to separate cells from background.
+          object detector (RF-DETR-Large, with a DINOv2 backbone), pretrained on the COCO dataset and fine-tuned to separate cells from background.
           Training on full-resolution images performed poorly because each cell occupies only a few pixels of a large image.
-          We therefore divided each image into 100 overlapping crops of 260&nbsp;&times;&nbsp;348 pixels, so that cells take up a meaningful
+          We therefore divided each image into 100 overlapping crops of 260&nbsp;&times;&nbsp;348 pixels (25% overlap), so that cells take up a meaningful
           share of each input. The training set consisted of 45 stained images, giving 4,500 crops in total, with the bounding-box
-          annotations provided by PLX serving as ground-truth labels. 
+          annotations provided by PLX serving as ground-truth labels. Crops were resized to 704&nbsp;&times;&nbsp;704 pixels, and the model was
+          trained for 20 epochs with a batch size of 4 and a learning rate of 10<sup>−4</sup> (AdamW). For comparison, we also trained Faster R-CNN
+          (ResNet-50-FPN backbone) and the small variant of YOLO26 on the same crops, both initialized with COCO-pretrained weights.
         </p>
         <p class="justify">
           At inference, the full image is split into overlapping crops of the same size used in training, and the detector runs on each crop
           separately. Combining these results requires solving three problems. First, a cell on the edge of a crop is only partly visible.
           To handle this, neighboring crops overlap so that every cell appears whole in at least one crop, and we keep only boxes that lie
           fully inside the central region of each crop. Second, the detector may return several overlapping boxes for the same cell. Within
-          each crop, non-maximum suppression (NMS) keeps the most confident box and removes the rest. Third, because crops overlap, the same
+          each crop, non-maximum suppression (NMS, IoU&nbsp;=&nbsp;0.3) keeps the most confident box and removes the rest. Third, because crops overlap, the same
           cell can be detected in two neighboring crops. After all boxes are moved back to full-image coordinates, a second round of NMS
-          removes these duplicates, leaving one box per cell.
+          (IoU&nbsp;=&nbsp;0.2) removes these duplicates, leaving one box per cell.
         </p>
 
         <h3>Cell classification</h3>
         <p class="justify">
-          Each detected cell is resized to a fixed-size patch and passed to a compact CNN, trained on about 112,947 PLX-labeled stained
-          cells, that outputs the probability of the cell being live or dead. Cells are labeled using a 0.5 decision threshold. The trained
+          Each detected cell is resized to a 32&nbsp;&times;&nbsp;32 pixel patch and passed to a compact CNN that outputs the probability of
+          the cell being live or dead. This input size follows the cell size statistics of the training set: the average cell is
+          14.7&nbsp;&times;&nbsp;13.7 pixels, 99.96% of cells are smaller than 32 pixels in both directions, and most cells are nearly square.
+          Although resizing discards absolute cell size, the size-related features reported by PLX (area, perimeter and circularity) do not
+          separate live and dead cells.
+        </p>
+        <p class="justify">
+          The CNN was trained on 112,947 PLX-labeled stained cells (101,365 live and 11,582 dead) from the 45 training images. The split was
+          made by image, so that no image contributed cells to both sets: 36 images (90,353 cells) were used for training and 9 images
+          (22,594 cells), each from a different culture day, for validation. The model has 651,234 parameters and requires 14.96 million
+          FLOPs, with an inference time of about 0.5&nbsp;ms per cell on an NVIDIA A100 GPU. Cells are labeled using a 0.5 decision threshold. The trained
           model can be applied to both stained and unstained cells. Sample viability is the fraction of cells predicted live.
         </p>
       </div>
@@ -384,7 +404,8 @@
             dead populations. A k-nearest-neighbor classifier on these embeddings reaches about 97% accuracy (F1-score of about 0.85), similar
             to running it on the original cells, which shows that the separation reflects real structure in the data. In the Fourier domain,
             live cells show stronger high-frequency content, consistent with sharper membranes and denser intracellular structure, while dead
-            cells have smoother, more diffuse profiles.
+            cells have smoother, more diffuse profiles. Consistent with this, hand-crafted features that capture high-frequency content, such
+            as the Laplacian variance and mean gradient magnitude, are among the most discriminative between live and dead cells.
           </p>
         </div>
         <figure>
@@ -400,8 +421,8 @@
             UMAP also splits dead cells into two distinct groups. White, featureless cells that have lost intracellular content (cluster 2) may
             reflect a later stage of cell death, while heterogeneous cells with a faint membrane outline (cluster 3) may reflect an earlier stage.
             Unlike a supervised classifier, which collapses all dead cells into one label, the embedding preserves this diversity without any
-            labels. A few small clusters (4-7) collects irregular crops, such as overlapping cells or detection errors. Removing these outliers
-            improves dataset quality and leads to more consistent training.
+            labels. A few small clusters (4–7) collect irregular crops, mostly partially cropped cells caused by detection errors or
+            overlapping cells. Removing these outliers could improve dataset quality and lead to more consistent training.
           </p>
         </div>
         <figure>
@@ -416,18 +437,23 @@
           <p class="justify">
             Another key assumption is that unstained cells look enough like stained ones for a model trained on stained images to generalize.
             This is also why we use fluorescent stains for ground truth rather than visible stains such as trypan blue, which would change the
-            brightfield appearance of cells. To test this, we compared stained and unstained cells from the same bioreactor samples, extracted
-            with our trained detector. The cells are unpaired, since adding the stain disturbs their positions and the same cell cannot be
-            tracked before and after staining. In PCA, t-SNE and UMAP embeddings, the two populations intermix. A k-nearest-neighbor
-            classifier trying to tell them apart stays close to chance (about 60–70%), even on the original cells, compared with about 97%
-            for live versus dead. Their average Fourier spectra are also closely matched, indicating that staining does not substantially
-            alter cell appearance in brightfield.
+            brightfield appearance of cells. To test this, we compared stained and unstained cells from the 30 stained and 30 unstained test
+            images of the second and third culture runs, extracted with our trained RF-DETR detector (129,365 stained and 122,052 unstained cells;
+            the stained set was randomly subsampled to match, giving 244,104 cells in total). The cells are unpaired, since stained and unstained
+            images come from different wells, and adding the stain would disturb the cells' positions even within the same well.
+            In PCA, t-SNE and UMAP embeddings, the two populations intermix. A k-nearest-neighbor classifier trying to tell them apart reaches
+            only about 55–68% accuracy, even on the original cells. This is above the 50% chance level of this balanced task, but well below the
+            about 97% achieved for live versus dead. Their average Fourier spectra are also closely matched. Hand-crafted appearance features
+            tell the same story: intensity features show a small shift between the two groups, while sharpness and contrast features overlap
+            heavily. Together, these results show that AO/PI staining causes a small but detectable change in brightfield appearance, much
+            smaller than the difference between live and dead cells.
           </p>
         </div>
         <figure>
-          <img src="assets/images/stained_unstained.jpg" alt="Embeddings, example cells and Fourier spectra of stained and unstained cells">
+          <img src="assets/images/Stained_Unstained.jpg" alt="Embeddings, example cells and Fourier spectra of stained and unstained cells">
           <figcaption>
-            <b>Stained (blue) vs. unstained (red) cells.</b> Middle row: unpaired examples from each population.
+            <b>Stained vs. unstained cells.</b> Top: 2D embeddings of 244,104 cells from 30 stained and 30 unstained test images, and k-NN
+            accuracy. Middle row: 20 unpaired examples from each population. Bottom: average Fourier spectra and their cross-sections.
           </figcaption>
         </figure>
       </div>
@@ -436,19 +462,57 @@
       <div class="tab-panel" id="panel-classify" role="tabpanel" aria-labelledby="tab-classify" hidden>
         <div class="narrow">
           <p class="justify">
-            The classifier was trained on cells extracted from the 45 stained training images, with 80% of the cells used for training and
-            20% held out for validation. It reaches 98.71% accuracy (F1-score&nbsp;=&nbsp;0.94) on the training set and 98.36% accuracy
-            (F1-score&nbsp;=&nbsp;0.92) on the validation set, with ROC AUC values of 0.998 and 0.997, respectively. Training and validation
-            curves track each other closely, with no sign of overfitting.
+            The classifier was trained on cells extracted from the 45 stained training images, split by image: 36 images (90,353 cells) for
+            training and 9 images (22,594 cells) for validation. Because dead cells are the minority (about 10%), F1-score is computed for the
+            dead class. The CNN reaches 98.75% accuracy (F1-score&nbsp;=&nbsp;0.94) on the training set and 98.24% accuracy
+            (F1-score&nbsp;=&nbsp;0.91) on the validation set, with ROC AUC values of 0.9980 and 0.9965 and average precision of 0.9851 and
+            0.9742, respectively. Training and validation curves track each other closely over 30 epochs, with no sign of overfitting.
           </p>
         </div>
         <figure>
           <img src="assets/images/classifier.png" alt="Confusion matrices, ROC and precision-recall curves, and training curves">
           <figcaption>
-            <b>Classifier performance.</b> Left: confusion matrices. Middle: ROC and precision-recall curves. Right: loss and accuracy
-            during training.
+            <b>Classifier performance.</b> Left: training and validation confusion matrices. Middle: ROC and precision-recall curves.
+            Right: loss and accuracy across 30 epochs.
           </figcaption>
         </figure>
+        <div class="narrow">
+          <h3>Comparison with simpler classifiers</h3>
+          <p class="justify">
+            To assess how much model capacity is needed, we compared the CNN with a linear classifier, a multilayer perceptron (MLP), a CNN
+            with two convolutional layers, and support vector machines (SVMs) trained on hand-crafted features: three shape features reported
+            by PLX (area, perimeter and circularity) and 30 appearance features describing intensity, radial profile, sharpness and texture.
+            All models were trained and evaluated on the same image-level split. Performance improves consistently with model complexity, with
+            the largest gains in sensitivity to dead cells. The SVM on PLX shape features predicts nearly all cells as live, while the SVM on
+            appearance features does better but still detects fewer dead cells than the CNN. Among the neural networks, the four-layer CNN
+            performs best on all metrics despite having fewer parameters than the two-layer CNN, indicating that convolutional depth, rather
+            than parameter count, drives the improvement.
+          </p>
+          <div class="table-scroll">
+            <table class="latex-table">
+              <thead>
+                <tr>
+                  <th>Model</th>
+                  <th># Parameters</th>
+                  <th>Accuracy</th>
+                  <th>Sensitivity</th>
+                  <th>Specificity</th>
+                  <th>F1</th>
+                  <th>AUC</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>SVM (3 PLX shape features)</td><td>–</td><td>89.83%</td><td>1.30%</td><td class="best">99.90%</td><td>0.03</td><td>0.6652</td></tr>
+                <tr><td>SVM (30 appearance features)</td><td>–</td><td>97.41%</td><td>83.14%</td><td>99.03%</td><td>0.87</td><td>0.9892</td></tr>
+                <tr><td>Linear classifier</td><td>2,050</td><td>93.56%</td><td>54.14%</td><td>98.05%</td><td>0.63</td><td>0.9433</td></tr>
+                <tr><td>MLP</td><td>262,914</td><td>96.78%</td><td>78.63%</td><td>98.84%</td><td>0.83</td><td>0.9861</td></tr>
+                <tr><td>CNN (2 convolution layers)</td><td>1,068,258</td><td>97.89%</td><td>87.52%</td><td>99.07%</td><td>0.89</td><td>0.9952</td></tr>
+                <tr><td>CNN (4 convolution layers, ours)</td><td>651,234</td><td class="best">98.24%</td><td class="best">89.68%</td><td>99.22%</td><td class="best">0.91</td><td class="best">0.9965</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="table-caption">Validation-set performance. Sensitivity is the fraction of dead cells predicted as dead, and specificity the fraction of live cells predicted as live. F1-score is computed for the dead class.</p>
+        </div>
       </div>
 
       <!-- ---------- Cell Detection ---------- -->
@@ -463,6 +527,11 @@
             foundation model applied off the shelf without fine-tuning. Our approach represents a fourth paradigm, in which detection models are
             fine-tuned on task-specific data; we evaluated three architectures: Faster R-CNN, YOLO26, and
             <a href="https://github.com/roboflow/rf-detr" target="_blank" rel="noopener">RF-DETR</a>.
+            PLX misses a noticeable number of cells that still show fluorescence signal, the image-processing pipeline merges overlapping or
+            clumped cells, and Cellpose-SAM struggles with white-appearing (mostly dead) cells, producing oversized merged regions or small
+            spurious detections. The trained models detect cells even in tightly clustered regions and attach a confidence score to each
+            detection. On the first and second culture runs, the three trained detectors find largely the same cells with similar box placement,
+            whereas Faster R-CNN misses more cells on the dense third run, which contains many highly overlapping cells.
           </p>
         </div>
                 <!-- Interactive detection viewer -->
@@ -491,15 +560,21 @@
         <div class="narrow">
           <h3>Quantitative Comparison</h3>
           <p class="justify">
-            The table below reports detection performance for all methods on stained and unstained images. For stained samples, we report
+            The table below reports detection performance for all methods on stained and unstained images. The test set includes two
+            independent culture runs, the second and third, with the third having a considerably higher cell density. For stained samples, we report
             cell counts, precision, recall, F1-score, and mAP. For unstained samples, we report only cell counts because no reference
-            annotations are available. On the training set, our fine-tuned models detect approximately 15–20% more cells than the PLX
-            measurement. Visual inspection across different samples suggests that our models recover missed or inaccurate bounding boxes,
-            which indicates that training on a large set of imperfect annotations may allow a deep learning model to generalize beyond
-            individual annotation errors. Cellpose-SAM detects slightly more cells than our trained models, but visual inspection indicates
-            that some of these detections are very small false positives or large bounding boxes that do not correspond to individual cells.
-            Overall, the fine-tuned models achieve the best performance across all evaluation metrics, with mAP&nbsp;≥&nbsp;0.9 on both the
-            training and test sets.
+            annotations are available. Our fine-tuned models detect approximately 15–21% more cells than the PLX measurement on the training set
+            and about 2% more on the second run. On the dense third run, YOLO26 and RF-DETR detect about 13% and 21% more cells than PLX,
+            respectively, while Faster R-CNN misses more cells, which is also reflected in its lower recall. Visual inspection across different
+            samples suggests that our models recover missed or inaccurate bounding boxes. Since metrics are computed against PLX boxes, cells
+            missed by PLX but correctly found by our models count as false positives, so the reported precision values are conservative,
+            particularly on later culture days and on the dense third run. This also suggests that training on a large set of imperfect
+            annotations may allow a deep learning model to generalize beyond individual annotation errors. On the third run, the
+            image-processing pipeline detects only about half of the PLX count, as clumped cells are counted as single detections. Cellpose-SAM
+            detects a similar number of cells as our trained models, but visual inspection indicates that some of these detections are very
+            small false positives or large bounding boxes that do not correspond to individual cells. Overall, the fine-tuned models achieve
+            the best performance across all evaluation metrics, with mAP&nbsp;≈&nbsp;0.9 on the first and second culture runs and
+            mAP&nbsp;≈&nbsp;0.8 on the third.
           </p>
           <div class="table-scroll">
             <table class="latex-table">
@@ -515,38 +590,65 @@
                   <th>RF-DETR<br>(fine-tuned)</th>
                 </tr>
               </thead>
-              <!-- Training set: 45 stained samples -->
+              <!-- Model size -->
+              <tbody>
+                <tr><td></td><td># Parameters</td><td>–</td><td>–</td><td>304.6 M</td><td>41.3 M</td><td>9.9 M</td><td>33.6 M</td></tr>
+              </tbody>
+              <!-- Culture run #1 (training set): 45 stained samples -->
               <tbody>
                 <tr>
-                  <td class="sample" rowspan="5">45 stained samples<br>(training set)</td>
-                  <td>Cell count</td><td>112,947</td><td>105,190</td><td>136,334</td><td>132,110</td><td>130,221</td><td>136,127</td>
+                  <td class="sample" rowspan="5">Culture #1<br>45 stained samples<br>(training set)</td>
+                  <td>Cell count</td><td>112,947</td><td>105,190</td><td>136,334</td><td>132,110</td><td>130,211</td><td>136,127</td>
                 </tr>
                 <tr><td>Precision</td><td>–</td><td>0.56</td><td>0.76</td><td>0.86</td><td class="best">0.87</td><td>0.84</td></tr>
                 <tr><td>Recall</td><td>–</td><td>0.52</td><td>0.88</td><td class="best">0.96</td><td>0.95</td><td class="best">0.96</td></tr>
                 <tr><td>F1</td><td>–</td><td>0.54</td><td>0.81</td><td class="best">0.90</td><td class="best">0.90</td><td>0.89</td></tr>
                 <tr><td>mAP</td><td>–</td><td>–</td><td>–</td><td>0.92</td><td>0.91</td><td class="best">0.93</td></tr>
               </tbody>
-              <!-- Test set: 15 stained samples -->
+              <!-- Culture run #2 (test set): 15 stained samples -->
               <tbody>
                 <tr>
-                  <td class="sample" rowspan="5">15 stained samples<br>(test set)</td>
-                  <td>Cell count</td><td>8,056</td><td>7,642</td><td>8,304</td><td>8,256</td><td>8,247</td><td>8,218</td>
+                  <td class="sample" rowspan="5">Culture #2<br>15 stained samples<br>(test set)</td>
+                  <td>Cell count</td><td>8,056</td><td>7,642</td><td>8,304</td><td>8,256</td><td>8,249</td><td>8,218</td>
                 </tr>
-                <tr><td>Precision</td><td>–</td><td>0.81</td><td>0.70</td><td class="best">0.91</td><td class="best">0.91</td><td class="best">0.91</td></tr>
-                <tr><td>Recall</td><td>–</td><td>0.78</td><td>0.72</td><td>0.93</td><td class="best">0.94</td><td>0.93</td></tr>
-                <tr><td>F1</td><td>–</td><td>0.79</td><td>0.71</td><td class="best">0.92</td><td class="best">0.92</td><td class="best">0.92</td></tr>
-                <tr><td>mAP</td><td>–</td><td>–</td><td>–</td><td class="best">0.92</td><td class="best">0.92</td><td>0.91</td></tr>
+                <tr><td>Precision</td><td>–</td><td>0.77</td><td>0.71</td><td class="best">0.91</td><td class="best">0.91</td><td class="best">0.91</td></tr>
+                <tr><td>Recall</td><td>–</td><td>0.73</td><td>0.73</td><td class="best">0.93</td><td class="best">0.93</td><td>0.92</td></tr>
+                <tr><td>F1</td><td>–</td><td>0.75</td><td>0.72</td><td class="best">0.92</td><td class="best">0.92</td><td class="best">0.92</td></tr>
+                <tr><td>mAP</td><td>–</td><td>–</td><td>–</td><td>0.91</td><td class="best">0.92</td><td>0.91</td></tr>
               </tbody>
-              <!-- Test set: 15 unstained samples -->
+              <!-- Culture run #2 (test set): 15 unstained samples -->
               <tbody>
                 <tr>
-                  <td class="sample">15 unstained samples<br>(test set)</td>
-                  <td>Cell count</td><td>–</td><td>14,305</td><td>17,667</td><td>16,597</td><td>16,656</td><td>16,693</td>
+                  <td class="sample">Culture #2<br>15 unstained samples<br>(test set)</td>
+                  <td>Cell count</td><td>–</td><td>14,305</td><td>17,667</td><td>16,597</td><td>16,652</td><td>16,693</td>
+                </tr>
+              </tbody>
+              <!-- Culture run #3 (test set): 15 stained samples -->
+              <tbody>
+                <tr>
+                  <td class="sample" rowspan="5">Culture #3<br>15 stained samples<br>(test set)</td>
+                  <td>Cell count</td><td>100,144</td><td>51,920</td><td>120,152</td><td>91,771</td><td>113,305</td><td>121,147</td>
+                </tr>
+                <tr><td>Precision</td><td>–</td><td>0.30</td><td>0.68</td><td class="best">0.84</td><td>0.77</td><td>0.73</td></tr>
+                <tr><td>Recall</td><td>–</td><td>0.16</td><td>0.82</td><td>0.77</td><td>0.87</td><td class="best">0.88</td></tr>
+                <tr><td>F1</td><td>–</td><td>0.21</td><td>0.74</td><td>0.80</td><td class="best">0.82</td><td>0.80</td></tr>
+                <tr><td>mAP</td><td>–</td><td>–</td><td>–</td><td>0.71</td><td class="best">0.79</td><td class="best">0.79</td></tr>
+              </tbody>
+              <!-- Culture run #3 (test set): 15 unstained samples -->
+              <tbody>
+                <tr>
+                  <td class="sample">Culture #3<br>15 unstained samples<br>(test set)</td>
+                  <td>Cell count</td><td>–</td><td>47,867</td><td>102,858</td><td>80,556</td><td>99,572</td><td>105,359</td>
                 </tr>
               </tbody>
             </table>
           </div>
-          <p class="table-caption">PLX serves as the reference. It only provides bounding-box annotations for stained samples, so unstained metrics beyond cell count are not available.</p>
+          <p class="table-caption">PLX serves as the reference. It only provides bounding-box annotations for stained samples, so unstained metrics beyond cell count are not available. Training-set metrics are in-sample, as all 45 images were used to train the detectors. Parameter counts refer to the total number of parameters of each model.</p>
+          <p class="justify">
+            The confidence scores of the three detectors are also distributed differently: Faster R-CNN usually assigns the highest scores,
+            followed by RF-DETR and then YOLO26, whose scores spread further toward lower values. The same pattern is seen in the training
+            and test sets.
+          </p>
 
                     <h3>Robustness across focal planes</h3>
           <p class="justify">
@@ -554,11 +656,13 @@
             The videos below show the trained RF-DETR model on two focal stacks, each covering a range of focal planes from a single field
             of view. The left stack uses a focal step one third the size of the right one, so brightfield appearance changes more gradually
             between adjacent frames. In both stacks, the detector remains robust across almost all focal planes and finds a consistent number
-            of cells, and the other two architectures behave similarly. Detection may fail only when cells become completely out of focus. The
+            of cells (for example, 50&nbsp;±&nbsp;2 cells across eleven focal planes in one field of view), and the other two architectures
+            behave similarly. Detection may fail only when cells become completely out of focus. The
             viability classifier is more sensitive to focus because it was not trained on all focal planes, which is why predicted viability
             drops in the most defocused planes. For reliable AI predictions, the focal plane used at inference should therefore match the one
             used during training. Note that cells move slightly during acquisition, so they are not perfectly registered between planes, and
-            some enter or leave the field of view.
+            some enter or leave the field of view. Bounding-box placement is a second source of variability: shifting the box of the same
+            cell by a few pixels changes the crop content and can change its predicted label.
           </p>
         </div>
         <figure>
@@ -570,6 +674,11 @@
               <source src="assets/images/focal_stack2.mp4" type="video/mp4">
             </video>
           </div>
+          <figcaption>
+            <b>RF-DETR detections and CNN viability predictions across focal planes.</b> Each video shows a focal stack from a single
+            field of view (green: predicted live; red: predicted dead). The focal-plane variation is smaller in the left stack, whose
+            focal step is one third of that in the right stack.
+          </figcaption>
         </figure>
       </div>
 
@@ -577,28 +686,47 @@
       <div class="tab-panel" id="panel-e2e" role="tabpanel" aria-labelledby="tab-e2e" hidden>
         <div class="narrow">
           <p class="justify">
-            We applied the full pipeline to the 15 held-out stained/unstained pairs, using the PLX viability of each stained sample as the
-            reference for both. On stained samples, ViabiLens reaches a mean absolute error of 2.59% (R²&nbsp;=&nbsp;0.88), and on
-            <b>unstained</b> samples 2.33% (R²&nbsp;=&nbsp;0.87). Stained predictions fall slightly below PLX, likely because our detector
-            finds extra cells that tend to have lower viability. A population-level UMAP analysis reveals four morphologically distinct
-            clusters in both conditions: sharp, well-defined cells that are predominantly live (Cluster 1), featureless, translucent cells
-            lacking internal structure (Cluster 2), fuzzy, blurred cells that make up most dead cells (Cluster 3), and patches with multiple
-            adjoining cells, likely undergoing division (Cluster 4). This correspondence suggests that the visual features distinguishing
-            live and dead cells are largely preserved between stained and unstained imaging.
+            We applied the full pipeline (RF-DETR detector and CNN classifier) to the 30 stained and 30 unstained test images from 10 samples,
+            five from each of the second and third culture runs. Each stained image is compared with its own PLX viability, while each unstained
+            image, which has no PLX measurement, is compared with the mean PLX viability of the three stained images of its sample. 90%
+            confidence intervals (CI) are obtained from 500 bootstrap resamples of the images.
+            On stained samples, ViabiLens reaches a mean absolute error of 2.18% (90% CI: 1.66–2.78) and R²&nbsp;=&nbsp;0.88
+            (90% CI: 0.77–0.93), and on <b>unstained</b> samples 1.96% (90% CI: 1.31–2.71) and R²&nbsp;=&nbsp;0.87 (90% CI: 0.76–0.93).
+          </p>
+          <p class="justify">
+            Stained predictions fall slightly below PLX, likely because our detector finds extra cells that PLX misses. Among stained cells,
+            those detected only by RF-DETR are classified as dead far more often than those also detected by PLX, so they pull the
+            sample-level estimate down. Prediction errors should be viewed relative to the variability of the reference itself: the
+            three PLX measurements of the same sample differ by 2.06 and 0.69 percentage points on average in the second and third runs,
+            respectively, and by up to 4.8 percentage points. The error of our pipeline is thus of the same order as the replicate-to-replicate
+            variability of the reference instrument.
           </p>
         </div>
         <figure>
-          <img src="assets/images/viability_stained.jpg" alt="Predicted vs. measured viability and UMAP clusters for stained samples">
+          <img src="assets/images/Viability_Result_Scatter_Plot_Merged.jpg" alt="Predicted vs. measured viability for stained and unstained test samples">
           <figcaption>
-            <b>Stained samples.</b> Left: predicted viability vs. PLX measurement. Right: UMAP of cells labeled by PLX, with example cells
-            from each cluster below.
+            <b>Sample-level viability predicted by ViabiLens vs. PLX measurement</b> for the 30 test images from the second and third culture
+            runs. Left: stained samples. Right: unstained samples, each compared with the mean PLX viability of the three stained images of the
+            same sample. MAE and R² are computed over all 30 images, with 90% confidence intervals from 500 bootstrap resamples.
           </figcaption>
         </figure>
+        <div class="narrow">
+          <h3>Population-level analysis</h3>
+          <p class="justify">
+            A population-level UMAP analysis, performed separately for each culture run, reveals four morphologically distinct clusters in
+            both stained (PLX-labeled) and unstained (CNN-labeled) cells: sharp, well-defined cells that are predominantly live (Cluster 1),
+            featureless, translucent cells lacking internal structure (Cluster 2), fuzzy, blurred cells that make up most dead cells and often
+            contain a small dark internal punctum (Cluster 3), and patches with multiple adjoining cells, likely undergoing division, or
+            inaccurate bounding boxes (Cluster 4). This correspondence suggests that the visual features distinguishing live and dead cells
+            are largely preserved between stained and unstained imaging and across independent culture runs.
+          </p>
+        </div>
         <figure>
-          <img src="assets/images/viability_unstained.jpg" alt="Predicted vs. measured viability and UMAP clusters for unstained samples">
+          <img src="assets/images/UMAP_Plot_Merged.jpg" alt="UMAP projections of stained and unstained cells from the second and third culture runs, with example cells from each cluster">
           <figcaption>
-            <b>Unstained samples.</b> Left: predicted viability vs. PLX measurement on the paired stained sample. Right: UMAP of cells
-            labeled by the CNN, with example cells from each cluster below.
+            <b>UMAP projections of individual cells from the second and third culture runs</b> (rows), each embedded separately. Stained
+            cells are those detected by PLX and colored by their PLX labels; unstained cells are those detected by RF-DETR and colored by
+            their CNN predictions (green: live; orange: dead). Right: example cells from each cluster, framed in the color of their label.
           </figcaption>
         </figure>
       </div>
@@ -610,8 +738,9 @@
             To test whether the approach carries over to other hardware, we repeated the experiments on a higher-resolution Zeiss microscope.
           </p>
           <p class="justify">
-            <b>Dataset.</b> Samples were taken from two fed-batch cultures (V1 and V2), run in parallel as biological replicates in separate
-            3&nbsp;L bioreactors, over two weeks (days 1, 4, 6, 8, 12, 13 and 14). They were imaged on a Zeiss Axio Observer microscope
+            <b>Dataset.</b> Samples were taken from two fed-batch cultures (V1 and V2), inoculated from the same seed train and run in parallel
+            under identical conditions in two separate vessels of an Ambr® 250 bioreactor system, over two weeks (days 1, 4, 6, 8, 12, 13 and 14).
+            They were imaged on a Zeiss Axio Observer microscope
             (EC Plan-Neofluar 10×/0.30 Ph1 objective) at a resolution of 9684&nbsp;×&nbsp;11604&nbsp;pixels. Each sample was captured in
             brightfield, phase contrast and reflected brightfield at five focal planes, with the middle plane in focus. Stained samples (AO-PI)
             also include two fluorescence channels (AO for live, PI for dead cells), and each sample's viability was measured independently
@@ -631,39 +760,52 @@
             training a dedicated detector. Bounding boxes from the in-focus brightfield plane were applied to all modalities and focal planes,
             so the same cells are used throughout, giving 85,304 stained and 199,914 unstained cells. A stained cell is labeled dead if its PI
             signal exceeds its AO signal by more than a threshold, chosen so that each sample's resulting viability best matches the PLX
-            measurement.
+            measurement. Because the labels are calibrated to PLX, the Zeiss reference viabilities agree with PLX by construction and are not
+            an independent measurement, so any bias in the PLX viability is carried into the Zeiss labels.
           </p>
           <p class="justify">
-            <b>Cell classification.</b> The classifier was trained only on stained cells from V1 (43,096 cells, split 90% training and 10%
-            validation). Unlike the PLX pipeline, which uses brightfield only, it takes brightfield and phase images from all five focal planes
-            as input. It reaches 95.20% training accuracy (F1-score&nbsp;=&nbsp;0.90) and 95.22% validation accuracy
-            (F1-score&nbsp;=&nbsp;0.90), with an AUC of 0.981.
+            <b>Cell classification.</b> For leave-one-vessel-out evaluation, we trained two classifiers with identical architecture and settings:
+            one on stained cells from V1 (43,096 cells) and one on stained cells from V2 (42,208 cells), each split 90% training and 10%
+            validation. Since both subsets come from the same vessel, the validation set was used only to monitor training, and performance is
+            evaluated on the held-out vessel. Unlike the PLX pipeline, which uses brightfield only, the classifier takes brightfield and phase
+            images from all five focal planes as input (10 RGB images, stacked into 30 channels). The V1 model reaches 95.20% training accuracy
+            (F1-score&nbsp;=&nbsp;0.90) and 95.22% validation accuracy (F1-score&nbsp;=&nbsp;0.90), and the V2 model reaches 97.37% training
+            accuracy (F1-score&nbsp;=&nbsp;0.90) and 96.85% validation accuracy (F1-score&nbsp;=&nbsp;0.88).
           </p>
         </div>
         <figure>
-          <img src="assets/images/classification_ZEISS.jpg" alt="Zeiss classifier architecture with brightfield and phase inputs, confusion matrices, ROC and precision-recall curves, and training curves">
+          <img src="assets/images/classification_ZEISS.jpg" alt="Zeiss classifier architecture with brightfield and phase inputs, and confusion matrices, ROC and precision-recall curves, and training curves for the models trained on V1 and V2">
           <figcaption>
-            <b>Zeiss classifier.</b> Top: the CNN takes brightfield and phase images of each cell as input. Bottom: confusion matrices,
-            ROC and precision-recall curves, and training curves.
+            <b>Zeiss classifier.</b> Top: the CNN takes brightfield and phase focal stacks of each cell as input. Bottom: confusion matrices,
+            ROC and precision-recall curves, and accuracy and loss over 50 epochs, for the models trained on V1 (upper panels) and V2
+            (lower panels).
           </figcaption>
         </figure>
         <div class="narrow">
           <p class="justify">
-            <b>End-to-end evaluation.</b> On the 11 stained samples, the reference viability comes from the fluorescence-derived labels,
-            checked against the PLX measurements. The mean absolute error is 2.07% on the six V1 training samples and 2.02% on the five
-            held-out V2 samples, showing that the model generalizes across independent cultures. On the 12 unstained samples, none used in
-            training, the reference is the stained sample from the same vessel and day (or the PLX measurement where no stained Zeiss data
-            exists). The mean absolute error is 1.78% for V1 and 3.04% for V2, with the largest deviations at lower viabilities (days 12–14),
-            where the model tends to underestimate. In the UMAP embeddings, live and dead stained cells form clearly separated clusters in
-            brightfield, with more overlap in phase. For unstained samples, predicted dead cells still cluster together, suggesting that the
-            classifier generalizes beyond stained data.
+            <b>End-to-end evaluation.</b> On the 11 stained samples (six from V1, five from V2), the reference viability comes from the
+            fluorescence-derived labels. On the held-out vessel, the model trained on V1 reaches a mean absolute error of 2.02% on V2, and the
+            model trained on V2 reaches 2.82% on V1. On the 12 unstained samples (six from each vessel), the reference is the stained sample from
+            the same vessel and day (or the PLX measurement where no stained Zeiss data exists). Here, the model trained on V1 reaches 3.04% on
+            V2, and the model trained on V2 reaches 3.84% on V1.
+          </p>
+          <p class="justify">
+            For both stained and unstained samples, the largest deviations occur on days 12–14, when the viability of the two vessels
+            diverges (V1 declines to 65–76%, while V2 stays at 84–90%). Each model is biased toward the viability distribution of its training
+            vessel: the V1 model, trained on about 22% dead cells, underestimates the viability of V2, while the V2 model, trained on about 12%
+            dead cells, overestimates the viability of the low-viability V1 samples (e.g., 74.9% predicted vs. 66.9% measured on day 14). This
+            indicates that the training data should span the range of viabilities expected at deployment. In the UMAP embeddings, live and dead
+            stained cells form clearly separated clusters in brightfield, with more overlap in phase. For unstained samples, predicted dead
+            cells still lie closer to one another and farther from predicted live cells, suggesting that the classifier generalizes beyond
+            stained data.
           </p>
         </div>
         <figure>
-          <img src="assets/images/zeiss_viability.jpg" alt="Predicted vs. reference viability and UMAP projections for Zeiss stained and unstained samples">
+          <img src="assets/images/zeiss_viability.jpg" alt="Predicted vs. reference viability and UMAP projections for Zeiss stained and unstained samples, for CNNs trained on V1 and V2">
           <figcaption>
-            <b>Zeiss viability results.</b> Left: predicted vs. reference viability for stained (top) and unstained (bottom) samples.
-            Right: UMAP projections of live and dead cells in brightfield and phase.
+            <b>Zeiss viability results.</b> Stained (top two rows) and unstained (bottom two rows) samples, for the CNN trained on V1 and on V2.
+            Left: predicted vs. reference viability. Middle and right: UMAP projections of individual cells from brightfield and phase images
+            (middle focal plane). Stained cells are colored by fluorescence-derived labels; unstained cells by the CNN predictions.
           </figcaption>
         </figure>
       </div>
@@ -677,9 +819,11 @@
           To facilitate assessment and interactive benchmarking of the pipeline, we developed
           <a href="#demo" class="open-demo"><b>ViabiLens</b></a>, an interactive HTML-based platform. It visualizes different
           imaging modalities side by side with adjustable brightness, contrast, and magnification, and overlays detected cells from all
-          four methods for direct comparison. A UMAP projection of the sample shows AI-predicted viability, where hovering over a point
+          six methods for direct comparison. A UMAP projection of the sample shows AI-predicted viability, where hovering over a point
           previews that cell, and a summary table reports sample-level viability. Beyond its utility as a research tool for testing and
-          refining methods, the platform is functional software with potential commercial application.
+          refining methods, the platform is functional software with potential commercial application. The current software is designed for
+          CHO cells imaged with the Cellaca™ PLX at a fixed magnification and focal plane; models should be retrained before use with other
+          cell types or imaging systems, but the inference and visualization procedure can be easily adapted to them.
         </p>
       </div>
       <figure>
@@ -778,13 +922,13 @@
           count: stainedInfo.length,   // 0_paper.png ... 25_paper.png
           info: stainedInfo,
           path: function (i) { return "assets/images/Detection/Stained/" + i + "_paper.png"; },
-          caption: "<b>Stained sample.</b> PLX reference with its fluorescence channels, and detections from image processing, Cellpose and our model."
+          caption: "<b>Stained sample.</b> PLX reference with its fluorescence channels (Ch1: live cells, green boxes; Ch2: dead cells, red boxes), and detections from image processing, Cellpose-SAM (zero-shot) and the three trained detectors (Faster R-CNN, YOLO26 and RF-DETR). Each trained-model detection is labeled with its confidence score."
         },
         unstained: {
           count: unstainedInfo.length, // 0_unstained_paper.png ... 9_unstained_paper.png
           info: unstainedInfo,
           path: function (i) { return "assets/images/Detection/Unstained/" + i + "_unstained_paper.png"; },
-          caption: "<b>Unstained sample.</b> Detections from image processing, Cellpose and our model. PLX cannot be used on unstained samples."
+          caption: "<b>Unstained sample.</b> Detections from image processing, Cellpose-SAM (zero-shot) and the three trained detectors (Faster R-CNN, YOLO26 and RF-DETR). PLX relies on fluorescence, so it provides no annotations for unstained samples, whose fluorescent channels are blank."
         }
       };
       const typeBox = document.getElementById("det-type");
